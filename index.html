@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-k+Hvw+hjVF0BEkq+iFiT0j7RCI9lr+fI6ozpPIO19C4=' 'sha256-pCEoJO+MsVRVQ0KKDOp6FzYAophzMpUBKQLSmr+O5QI=' 'sha256-Q0+1M2qeIgk+hd2+N5qnBSEOC6vTozNcVtQAFOV6E40='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://api.bigdatacloud.net/data/reverse-geocode-client; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-cd357KqkPnA2tWA8lEe0ZvEGN+E8M2QAFoFNTR2mHus=' 'sha256-pCEoJO+MsVRVQ0KKDOp6FzYAophzMpUBKQLSmr+O5QI=' 'sha256-BkWSkcl7TT40W31zzcf3TLPwgmJLrz5hBFIQWFLMebI='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://api.bigdatacloud.net/data/reverse-geocode-client; form-action 'none'; base-uri 'none'">
   <meta name="theme-color" content="#214f40">
   <meta name="description" content="生鲜消费与膳食结构研究问卷">
   <title>鲜食研究 · 生鲜消费与膳食结构问卷</title>
@@ -91,7 +91,7 @@
   const percentOptions = Array.from({length:11}, (_,index) => String(index * 10) + '%');
   const premiumLimits = ['只接受同价或更便宜','最高可贵5%','最高可贵10%','最高可贵15%','最高可贵20%','最高可贵30%','最高可贵50%','最高可贵100%','可接受贵100%以上','不愿意主动购买'];
   const unwillingReasons = ['对有机认证或绿色认证不信任','不知道有机或绿色食品好在哪里','价格太高','口感差','其他'];
-  const householdStructures = ['独居','与伴侣住（无子女）','仅与子女住','仅与父母长辈住','三代同住','其他'];
+  const householdStructures = ['独居','与伴侣住（无子女）','与伴侣和子女同住','仅与子女住','仅与父母长辈住','三代同住','其他'];
   const healthQuestions = [
     ['C8','nutritionLabel','过去7天，你在购买包装食品时，查看配料表及营养成分表的频率是？',['从不看','很少看','偶尔看','经常看','几乎每次都看']],
     ['C9','regularMeals','过去7天，你有几天按照作息按时吃三餐？',['0天','1—2天','3—4天','5—6天','7天']],
@@ -700,30 +700,45 @@ function normalizeRegionDraft() {
   Object.assign(profile, {province, city, district});
 }
 
-function regionFields() {
+function regionPickerOptions() {
   const {province, city} = S.profile;
   const cities = regions[province] ?? {};
   const districts = cities[city] ?? [];
+  return [
+    ['province', Object.keys(regions), '请选择省级行政区', false],
+    ['city', Object.keys(cities), '请选择市 / 州 / 地区', !province],
+    ['district', districts, city && !districts.length ? '该地区无下级区县' : '区 / 县（可不填）', !districts.length],
+  ];
+}
+
+function regionFields() {
   const picker = (field, options, prompt, disabled = false) =>
     `<select id="region-${field}" aria-label="${esc(prompt)}" data-region="${field}" ${disabled ? 'disabled' : ''}>
       <option value="">${esc(prompt)}</option>
       ${options.map(name => `<option value="${esc(name)}"${selected('profile.' + field, name)}>${esc(name)}</option>`).join('')}
     </select>`;
   return `<div class="fields three">
-    ${picker('province', Object.keys(regions), '请选择省级行政区')}
-    ${picker('city', Object.keys(cities), '请选择市 / 州 / 地区', !province)}
-    ${picker('district', districts, city && !districts.length ? '该地区无下级区县' : '区 / 县（可不填）', !districts.length)}
+    ${regionPickerOptions().map(config => picker(...config)).join('')}
   </div>
   <p class="hint" id="location-privacy">可手动选择。点击定位并授权后，坐标将发送给 BigDataCloud 查询行政区，问卷草稿仅保存所选地区。</p>
   <button type="button" class="secondary" data-locate aria-describedby="location-privacy" ${locationPending ? 'disabled' : ''}>使用当前位置</button>
   <span id="location-status" class="hint" role="status">${esc(locationMessage)}</span>`;
 }
 
-function updateRegionFields(focusId) {
-  const fields = $('#region-fields');
-  if (!fields) return;
-  fields.innerHTML = regionFields();
-  if (focusId) document.getElementById(focusId)?.focus({preventScroll:true});
+function updateRegionFields(changedField) {
+  if (!$('#region-fields')) return;
+  // Leave the active native picker alone. Replacing or refocusing it can reopen it on phones.
+  const configs = regionPickerOptions();
+  const first = changedField ? configs.findIndex(([field]) => field === changedField) + 1 : 0;
+  for (const [field, options, prompt, disabled] of configs.slice(first)) {
+    const select = document.getElementById('region-' + field);
+    select.replaceChildren(new Option(prompt, ''), ...options.map(name => new Option(name, name)));
+    select.value = S.profile[field];
+    select.disabled = disabled;
+    select.setAttribute('aria-label', prompt);
+  }
+  $('[data-locate]').disabled = locationPending;
+  $('#location-status').textContent = locationMessage;
 }
 
 function cancelLocation() {
@@ -754,7 +769,7 @@ function changeRegion(el) {
     profile.district = el.value;
   }
   saveRegion();
-  updateRegionFields(el.id);
+  updateRegionFields(region);
 }
 
 function regionFromLocation(data) {
@@ -824,7 +839,6 @@ async function locateRegion() {
     if (request === locationRequest) {
       locationPending = false;
       updateRegionFields();
-      if (document.activeElement === document.body) $('[data-locate]')?.focus({preventScroll:true});
     }
   }
 }
@@ -1042,7 +1056,7 @@ function organic() {
       </div>`)
     + card('与普通食品的价差',`
       <div class="question">
-        <label class="question-label" for="reference-category"><span class="qcode">D5</span>从你买过的认证生鲜中，请选出最主要的一个品类，作为价差比较对象。${req}</label>
+        <label class="question-label" for="reference-category"><span class="qcode">D5</span>从你买过的认证生鲜中，请选出购买次数最多的一个品类，作为价差比较对象。${req}</label>
         ${select('organic.referenceCategory',comparisonOptions,'请选择比较对象',true,'reference-category')}
       </div>
       ${o.referenceCategory && o.referenceCategory !== 'no-comparison'
