@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-cd357KqkPnA2tWA8lEe0ZvEGN+E8M2QAFoFNTR2mHus=' 'sha256-pCEoJO+MsVRVQ0KKDOp6FzYAophzMpUBKQLSmr+O5QI=' 'sha256-BkWSkcl7TT40W31zzcf3TLPwgmJLrz5hBFIQWFLMebI='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://api.bigdatacloud.net/data/reverse-geocode-client; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-In9AnvL4uxDgxSZlwgkAzz9SjKKd5mmDWjRbkm5VxB4=' 'sha256-Qgcy/1nuF1bwk7jYmDM6BLt4oZCz9/u/MSMHkP2DQCg=' 'sha256-g+YBbbV+bKGO1AsHO/PKAzAE9fkQHu8F0BzeecZcZJ8='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://api.bigdatacloud.net/data/reverse-geocode-client; form-action 'none'; base-uri 'none'">
   <meta name="theme-color" content="#214f40">
   <meta name="description" content="生鲜消费与膳食结构研究问卷">
   <title>鲜食研究 · 生鲜消费与膳食结构问卷</title>
@@ -119,6 +119,10 @@
   const timeBands = {
     under5:'不足5分钟', from5:'5–不足10分钟', from10:'10–不足20分钟',
     from20:'20–不足30分钟', from30:'30–不足60分钟', from60:'60分钟及以上',
+  };
+  const purchaseAmountBands = {
+    '1':'不足 20 元', '2':'20元至40元', '3':'40元至60元', '4':'60元至80元',
+    '5':'80元至不足100元', '6':'100元至不足150元', '7':'150元至不足200元', '8':'200元以上',
   };
   const feeBands = {
     zero:'0元', under3:'大于0且不足3元', from3:'3–不足5元',
@@ -342,6 +346,7 @@
         const cost = s.costs[channel] ?? {};
         const title = nameOf(channels, channel);
         if (!own(timeBands, cost.time)) add('time-' + channel, '请选择' + title + '的平均每次购物时间。');
+        if (!own(purchaseAmountBands, cost.purchaseAmount)) add('purchase-amount-' + channel, '请选择' + title + '的平均每次购买金额。');
         if (!own(feeBands, cost.fee)) add('fee-' + channel, '请选择' + title + '的平均每次额外费用。');
         const reasons = s.channelReasons?.[channel]?.reasons;
         if (!Array.isArray(reasons) || reasons.length < 1 || reasons.length > 3
@@ -435,7 +440,8 @@
       channel_purchase_frequency:Object.fromEntries(s.channels.map(id => [id, s.frequency[id] ?? null])),
       average_shopping_costs:topChannels(s).map(channel => ({
         reference_period_days:7, basis:'per_purchase',
-        channel, active_time_band:s.costs[channel]?.time ?? null, extra_fee_band:s.costs[channel]?.fee ?? null,
+        channel, active_time_band:s.costs[channel]?.time ?? null,
+        purchase_amount_band:s.costs[channel]?.purchaseAmount ?? null, extra_fee_band:s.costs[channel]?.fee ?? null,
       })),
       channel_choice_reasons:topChannels(s).map(channel => ({
         channel, reasons:[...(s.channelReasons?.[channel]?.reasons ?? [])],
@@ -447,7 +453,7 @@
   }
 
   root.SurveyLogic = {
-    version, occupations, personalIncomes, percentOptions, premiumLimits, unwillingReasons, householdStructures, healthQuestions, channels, categories, monthly, timeBands, feeBands, channelReasons, onlinePurchaseIntentions, organicPurchaseOptions, purchasedCertificationTypes, premiums, organicReasons,
+    version, occupations, personalIncomes, percentOptions, premiumLimits, unwillingReasons, householdStructures, healthQuestions, channels, categories, monthly, timeBands, purchaseAmountBands, feeBands, channelReasons, onlinePurchaseIntentions, organicPurchaseOptions, purchasedCertificationTypes, premiums, organicReasons,
     topChannels, askOnlineIntention, spendBands, blank, num, migrateDraft, allocation, allocationSum, validAllocation, shareMin, shareStep, validSliderAllocation, validate, record,
   };
   if (typeof module !== 'undefined') module.exports = root.SurveyLogic;
@@ -516,7 +522,11 @@
     s.frequency = keyed(s.channels, h => choice(obj(data.frequency)[h], Object.keys(monthly)));
     s.costs = keyed(s.channels, h => {
       const cost = obj(obj(data.costs)[h]);
-      return { time:choice(cost.time, Object.keys(L.timeBands)), fee:choice(cost.fee, Object.keys(L.feeBands)) };
+      return {
+        time:choice(cost.time, Object.keys(L.timeBands)),
+        purchaseAmount:choice(cost.purchaseAmount, Object.keys(L.purchaseAmountBands)),
+        fee:choice(cost.fee, Object.keys(L.feeBands)),
+      };
     });
     s.channelReasons = keyed(s.channels, h => {
       const answer = obj(obj(data.channelReasons)[h]);
@@ -864,7 +874,7 @@ function channels() {
       ${active ? `<div class="channel-followup">
         ${id === 'other' ? '<label for="channel-other">请注明实际使用的渠道</label>'+input('otherChannel','请注明实际使用的渠道','text','','channel-other') : ''}
         <label for="freq-${id}"><span class="qcode">B3.${++activeChannelNumber}</span>过去7天通过此渠道购买生鲜的次数${req}</label>
-        ${select('frequency.'+id,monthly,'请选择次数',true,'freq-'+id)}
+        ${select('frequency.'+id,monthly,'请选择次数',false,'freq-'+id)}
       </div>` : ''}
     </div>`;
   }).join('');
@@ -874,7 +884,7 @@ function channels() {
     + card('过去7天，你亲自用过哪些购买渠道？（多选）', `
       <p class="hint">勾选所有用过的渠道，再为每个选中的渠道选择购买次数。</p>
       <div class="choice-grid channels">${channelCards}</div>`, 'B3')
-    + shoppingCosts()
+    + '<div id="shopping-costs">'+shoppingCosts()+'</div>'
     + actions()
   );
 }
@@ -980,19 +990,25 @@ function shoppingCosts() {
   const details = ranks.map((id,index) => {
     const code = 'B4.' + (index + 1);
     return card(esc(nameH(id)), `
-    <div class="fields">
+    <div class="fields three">
       ${field(code+'.1','平均每次购物时间','costs.'+id+'.time',Object.entries(L.timeBands))}
       <div class="question">
-        <label class="question-label" for="fee-${id}"><span class="qcode">${code}.2</span>平均每次额外费用${req}</label>
+        <label class="question-label" for="purchase-amount-${id}"><span class="qcode">${code}.2</span>平均每次购买金额${req}</label>
+        <p class="hint" id="purchase-amount-note-${id}">按优惠后的实付金额估算，不含配送费、包装费等额外费用。只计入生鲜食品。</p>
+        ${select('costs.'+id+'.purchaseAmount',Object.entries(L.purchaseAmountBands),'请选择购买金额',false,'purchase-amount-'+id)
+          .replace('<select ', `<select aria-describedby="purchase-amount-note-${id}" `)}
+      </div>
+      <div class="question">
+        <label class="question-label" for="fee-${id}"><span class="qcode">${code}.3</span>平均每次额外费用${req}</label>
         <p class="hint fee-hint" id="fee-note-${id}"><strong>商品价款之外的费用</strong>，包括配送、包装、服务费和专程购物的交通、停车费。没有额外费用就选 0 元。</p>
         ${select('costs.'+id+'.fee',Object.entries(L.feeBands),'请选择额外费用',false,'fee-'+id)
           .replace('<select ', `<select aria-describedby="fee-note-${id}" `)}
       </div>
     </div>
-      ${channelReasonFields(id, code+'.3')}
+      ${channelReasonFields(id, code+'.4')}
     `, code);
   }).join('');
-  return (ranks.length ? notice('以下渠道根据 B3 的购买次数从高到低列出，最多三个。同一频次档按 B3 的选项顺序排列。请估算过去7天平均每次购物的时间和额外费用。只买过一次，就按那次作答。购物时间包括本人参与的挑选、下单、排队、结算和专程往返。不计配送等待、正常通勤和做饭时间。') : '')
+  return (ranks.length ? notice('以下渠道根据 B3 的购买次数从高到低列出，最多三个。同一频次档按 B3 的选项顺序排列。请估算过去7天平均每次购物的时间、购买金额和额外费用。只买过一次，就按那次作答。购物时间包括本人参与的挑选、下单、排队、结算和专程往返。不计配送等待、正常通勤和做饭时间。') : '')
     + details
     + (L.askOnlineIntention(S) ? card('',`
       <div class="question" id="online-purchase-intention">
@@ -1182,6 +1198,12 @@ function handleField(el) {
   if (S.step !== 8) S.mainCompleted = false;
   S.organicCompleted = false;
   save();
+  if (S.step === 3 && field?.startsWith('frequency.')) {
+    // Update the dependent questions without remounting or refocusing the native picker.
+    const costs = $('#shopping-costs');
+    if (costs) costs.innerHTML = shoppingCosts();
+    return;
+  }
   if (!refresh) return;
   render();
   const updated = el.id ? document.getElementById(el.id)
